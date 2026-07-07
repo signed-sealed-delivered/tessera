@@ -50,7 +50,15 @@ type Entry struct {
 	// Certificate holds different things depending on whether the entry represents a Certificate or a Precertificate submission:
 	//   - IsPrecert == false: the bytes here are the x509 certificate submitted for logging.
 	//   - IsPrecert == true: the bytes here are the TBS certificate extracted from the submitted precert.
+	//
+	// Certificate is always used for MerkleLeafHash; it must contain the full, unmodified bytes.
 	Certificate []byte
+	// BundleCertificate, when non-nil, is written to the entry bundle in place of Certificate.
+	// MerkleLeafHash and MerkleTreeLeaf are unaffected and continue to use Certificate.
+	// This allows a compact representation to be stored in the tile data while the Merkle
+	// commitment covers the original full bytes.
+	// Only valid when IsPrecert is true.
+	BundleCertificate []byte
 	// Precertificate holds the precertificate to be logged, only used when IsPrecert is true.
 	Precertificate    []byte
 	IssuerKeyHash     []byte
@@ -72,9 +80,13 @@ func (c Entry) LeafData(idx uint64) []byte {
 	} else {
 		b.AddUint16(1 /* entry_type = precert_entry */)
 		b.AddBytes(c.IssuerKeyHash[:])
+		cert := c.Certificate
+		if c.BundleCertificate != nil {
+			cert = c.BundleCertificate
+		}
 		b.AddUint24LengthPrefixed(func(b *cryptobyte.Builder) {
 			// Note that this is really the TBS extracted from the submitted precertificate.
-			b.AddBytes(c.Certificate)
+			b.AddBytes(cert)
 		})
 	}
 	addExtensions(b, idx)
